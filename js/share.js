@@ -1,0 +1,146 @@
+// Sharing: WhatsApp-friendly text and a PNG image of the list.
+import { fmt, fmtDur, fmtDateHe } from './core/time.js';
+import { TYPE_LABEL } from './core/messages.js';
+
+const RLM = '\u200F', LRI = '\u2066', PDI = '\u2069';
+const ltr = (s) => `${LRI}${s}${PDI}`;
+const range = (a, b) => `${fmt(a)}–${fmt(b)}`;
+
+/** Normalised rows for text + image. result = {kind:'shifts', schedule} | {kind:'dawn', roster}. */
+export function toRows(result, nameOf) {
+  if (result.kind === 'dawn') {
+    const r = result.roster;
+    return {
+      title: TYPE_LABEL.dawn,
+      sub: `${fmtDateHe(r.date)} · ${r.start}–${r.end}`,
+      groups: [{
+        name: '',
+        rows: [
+          { time: 'מפקד', name: nameOf(r.commanderId), dur: '' },
+          ...r.memberIds.map((id, i) => ({ time: String(i + 1), name: nameOf(id), dur: '' })),
+        ],
+      }],
+    };
+  }
+  const s = result.schedule;
+  return {
+    title: TYPE_LABEL[s.type],
+    sub: `${fmtDateHe(s.date)} · ${range(s.start, s.end)}`,
+    groups: s.sections.map((sec) => ({
+      name: sec.name ? `${sec.name} (${range(sec.start, sec.end)})` : '',
+      rows: sec.slots.map((sl) => ({
+        time: range(sl.start, sl.end),
+        name: nameOf(sl.personId),
+        dur: fmtDur(sl.end - sl.start),
+      })),
+    })),
+  };
+}
+
+export function toWhatsAppText(result, nameOf) {
+  const d = toRows(result, nameOf);
+  const lines = [`*${d.title}*`, RLM + d.sub.replace(/\d\d:\d\d–\d\d:\d\d/g, ltr), ''];
+  for (const g of d.groups) {
+    if (g.name) lines.push(`*${g.name.replace(/\d\d:\d\d–\d\d:\d\d/g, ltr)}*`);
+    for (const r of g.rows) {
+      if (result.kind === 'dawn') lines.push(`${RLM}${r.time === 'מפקד' ? '⭐ מפקד:' : `${r.time}.`} ${r.name}`);
+      else lines.push(`${RLM}${ltr(r.time)}  ${r.name}`);
+    }
+    lines.push('');
+  }
+  return lines.join('\n').trim();
+}
+
+// ---- image ----
+const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif';
+
+export function renderCanvas(result, nameOf, { dark = false } = {}) {
+  const d = toRows(result, nameOf);
+  const W = 720, PAD = 32, ROW = 52, HEAD = 120, GH = 50, DPR = 2;
+  const rowsCount = d.groups.reduce((n, g) => n + g.rows.length, 0);
+  const groupsWithName = d.groups.filter((g) => g.name).length;
+  const H = HEAD + rowsCount * ROW + groupsWithName * GH + PAD;
+  const c = document.createElement('canvas');
+  c.width = W * DPR;
+  c.height = H * DPR;
+  const x = c.getContext('2d');
+  x.scale(DPR, DPR);
+  const col = dark
+    ? { bg: '#161b17', text: '#edf2ee', muted: '#9aa89c', line: '#333d35', accent: '#4ade80', band: '#222923' }
+    : { bg: '#ffffff', text: '#0f1410', muted: '#465047', line: '#c5ccc3', accent: '#1b5e20', band: '#e6eae5' };
+  x.fillStyle = col.bg;
+  x.fillRect(0, 0, W, H);
+
+  const txt = (s, X, Y, { size = 22, weight = 400, color = col.text, align = 'right', dir = 'rtl' } = {}) => {
+    x.font = `${weight} ${size}px ${FONT}`;
+    x.fillStyle = color;
+    x.direction = dir;
+    x.textAlign = align;
+    // Keep "20:00–08:00" in reading order inside RTL text (LRE … PDF embedding).
+    if (dir === 'rtl') s = s.replace(/\d\d:\d\d–\d\d:\d\d/g, (m) => `\u202A${m}\u202C`);
+    x.fillText(s, X, Y);
+  };
+
+  txt(d.title, W - PAD, 52, { size: 32, weight: 700, color: col.accent });
+  txt(d.sub, W - PAD, 90, { size: 20, color: col.muted });
+  let y = HEAD;
+  const timeW = result.kind === 'dawn' ? 90 : 170;
+  for (const g of d.groups) {
+    if (g.name) {
+      x.fillStyle = col.band;
+      x.fillRect(PAD, y + 6, W - 2 * PAD, GH - 12);
+      txt(g.name, W - PAD - 12, y + GH / 2 + 7, { size: 20, weight: 700 });
+      y += GH;
+    }
+    g.rows.forEach((r, i) => {
+      const base = y + ROW / 2 + 8;
+      const isDawnTime = result.kind === 'dawn';
+      txt(r.time, W - PAD, base, {
+        weight: 600, color: isDawnTime && i === 0 ? col.accent : col.text,
+        dir: isDawnTime ? 'rtl' : 'ltr', align: 'right', size: isDawnTime ? 20 : 22,
+      });
+      txt(r.name, W - PAD - timeW, base, { size: 24, weight: 600 });
+      if (r.dur) txt(r.dur, PAD, base, { size: 18, color: col.muted, align: 'left' });
+      x.fillStyle = col.line;
+      x.fillRect(PAD, y + ROW - 1, W - 2 * PAD, 1);
+      y += ROW;
+    });
+  }
+  return c;
+}
+
+const toBlob = (canvas) => new Promise((res) => canvas.toBlob(res, 'image/png'));
+
+/** 'shared' | 'copied' | 'cancelled' */
+export async function shareText(text) {
+  if (navigator.share) {
+    try {
+      await navigator.share({ text });
+      return 'shared';
+    } catch (e) {
+      if (e?.name === 'AbortError') return 'cancelled';
+    }
+  }
+  await navigator.clipboard.writeText(text);
+  return 'copied';
+}
+
+/** 'shared' | 'downloaded' | 'cancelled' */
+export async function shareImage(canvas, filename) {
+  const blob = await toBlob(canvas);
+  const file = new File([blob], filename, { type: 'image/png' });
+  if (navigator.canShare?.({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file] });
+      return 'shared';
+    } catch (e) {
+      if (e?.name === 'AbortError') return 'cancelled';
+    }
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  return 'downloaded';
+}
