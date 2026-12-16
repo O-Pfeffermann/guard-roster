@@ -3,20 +3,21 @@ import { DAY, parseHHMM, toAbs, rangeAbs, roundTo5 } from './time.js';
 import { issue } from './messages.js';
 import { subIntervals } from './split.js';
 import { search, restShortfalls, unavailOverlap } from './assign.js';
+import { dawnFault } from './dawn.js';
 
 /**
  * config: {type, date, start, end, mode:'single'|'rotate'|'separate',
  *   sections:[{id,name,start,end,peopleIds?}], peopleIds, minRestMin,
  *   exceptions:[{personId, kind:'fixedLength'|'fixedSlot'|'unavailable'|'exclude',
  *                sectionId?, lengthMin?, from?, to?}], seed}
- * history: {personId: recent minutes}.
+ * history: {personId: recent minutes}. opts.dawn: standby rules to respect (see dawnFault), set by linked.js.
  * Returns {schedule|null, issues}.
  */
 export function generateShifts(config, history = {}, opts = {}) {
   const n = normalize(config);
   if (n.issues.some((i) => i.severity === 'error')) return { schedule: null, issues: n.issues };
 
-  const g = { mode: n.mode, unavail: n.unavail, minRest: n.minRest };
+  const g = { mode: n.mode, unavail: n.unavail, minRest: n.minRest, dawn: opts.dawn };
   const { derived } = search(n.ctxs, g, history, config.seed >>> 0, opts);
 
   const genIssues = n.issues.slice();
@@ -34,7 +35,7 @@ export function generateShifts(config, history = {}, opts = {}) {
     start: n.start,
     end: n.end,
     config: structuredClone(config),
-    constraints: { unavail: n.unavail, minRest: n.minRest },
+    constraints: { unavail: n.unavail, minRest: n.minRest, dawn: opts.dawn || null },
     sections: n.ctxs.map((ctx, si) => ({
       id: ctx.id,
       name: ctx.name,
@@ -163,7 +164,7 @@ function coveredMinutes(windows, a, b) {
  * generation issues + current violations. Each issue may carry params.refs [[si, k], ...].
  */
 export function validate(schedule) {
-  const { unavail, minRest } = schedule.constraints;
+  const { unavail, minRest, dawn } = schedule.constraints;
   const out = (schedule.genIssues || []).slice();
   schedule.sections.forEach((sec) => sec.slots.forEach((s) => (s.warn = false)));
 
@@ -176,6 +177,11 @@ export function validate(schedule) {
       if (unavailOverlap(s, unavail) > 0) {
         s.warn = true;
         out.push(issue('warn', 'unavailable_violated', { personId: s.personId, from: s.start, to: s.end, refs: [[si, k]] }));
+      }
+      const f = dawnFault(s, dawn);
+      if (f) {
+        s.warn = true;
+        out.push(issue('warn', f.code, { personId: s.personId, from: s.start, to: s.end, gap: f.gap, min: dawn.sleepGap }));
       }
       if (seen.has(s.personId)) {
         s.warn = true;

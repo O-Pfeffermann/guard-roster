@@ -171,6 +171,11 @@ input[type="time"] { text-align: center; }
 .radio-list label { display: flex; align-items: center; gap: var(--space-2); min-height: 44px; padding: 0 var(--space-3); border: 1.5px solid var(--border); border-radius: var(--radius-sm); }
 .radio-list input { accent-color: var(--accent); width: 20px; height: 20px; }
 
+/* Checkbox row with an explanation line */
+.check { display: flex; align-items: center; gap: var(--space-3); min-height: 52px; margin-top: var(--space-2); }
+.check .switch { flex: none; }
+.check small { display: block; }
+
 /* Stepper */
 .stepper { display: inline-flex; align-items: center; gap: var(--space-2); }
 .stepper button { width: 44px; height: 44px; border-radius: var(--radius-sm); border: 1.5px solid var(--border); background: var(--surface-alt); font-size: 1.25rem; }

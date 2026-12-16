@@ -20,6 +20,9 @@ const T = {
   double: (p) => `${p.name} משובץ פעמיים בקטע "${p.sec}"`,
   spread: (p) => `הפרש של ${p.diff} דק׳ בין אורכי המשמרות בקטע "${p.sec}" עקב שעות קבועות`,
   no_commander: () => 'אין מפקד זמין — נבחר חייל במקומו',
+  dawn_guard_outside: (p) => `${p.name} שומר ב-${fmt(p.from)}–${fmt(p.to)}, בזמן הכוננות, אבל לא נמצא בכוננות`,
+  dawn_clash: (p) => `${p.name} שומר ב-${fmt(p.from)}–${fmt(p.to)} וגם בכוננות באותו זמן`,
+  dawn_sleep: (p) => `${p.name}: רק ${fmtDur(p.gap)} לשינה בין השמירה לכוננות (מינימום ${fmtDur(p.min)})`,
   too_few: (p) => `רק ${p.have} זמינים (נדרשו ${p.need})`,
 };
 

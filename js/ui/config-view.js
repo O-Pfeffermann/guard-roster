@@ -4,6 +4,7 @@ import { parseHHMM, fmt, DAY } from '../core/time.js';
 import { newSeed } from '../core/rng.js';
 import { generateShifts } from '../core/engine.js';
 import { generateDawn } from '../core/dawn.js';
+import { generateLinked } from '../core/linked.js';
 import { recentMinutes, dawnCounts, SHIFT_TYPES } from '../core/fairness.js';
 import { issueText, SEVERITY_ICON } from '../core/messages.js';
 import { esc } from './dom.js';
@@ -69,6 +70,30 @@ function separatePeople(app, f) {
   }).join('');
 }
 
+function dawnAddCard(app, f) {
+  const head = `<h2>הוסף כוננות עם שחר
+      <input type="checkbox" class="switch" data-change="toggle-dawn" aria-label="הוסף כוננות עם שחר" ${f.addDawn ? 'checked' : ''}></h2>`;
+  if (!f.addDawn) return `<div class="card">${head}<div class="muted">מפקד + חיילים לכוננות, יופיעו בסוף הרשימה</div></div>`;
+  const sel = effectiveIds(app, f.dawnPeopleIds);
+  return `<div class="card">${head}
+    <div class="grid2">
+      <label class="field">התחלה<input type="time" step="300" value="${f.dawnStart}" data-change="f-field" data-field="dawnStart"></label>
+      <label class="field">סיום<input type="time" step="300" value="${f.dawnEnd}" data-change="f-field" data-field="dawnEnd"></label>
+    </div>
+    <div class="row" style="justify-content:space-between;margin-top:var(--space-3)"><span>חיילים (בנוסף למפקד)</span>
+      <span class="stepper"><button data-action="dawn-others" data-d="-1">−</button><output>${f.dawnOthers}</output><button data-action="dawn-others" data-d="1">+</button></span></div>
+    <label class="check"><input type="checkbox" class="switch" data-change="f-check" data-field="dawnGuard" ${f.dawnGuard ? 'checked' : ''}>
+      <span>השומר בזמן הכוננות הוא מאנשי הכוננות<small class="muted">${f.dawnGuard ? 'מי שכבר ער שומר' : 'השומר לא יהיה חלק מהכוננות'}</small></span></label>
+    <label class="check"><input type="checkbox" class="switch" data-change="f-check" data-field="dawnSleep" ${f.dawnSleep ? 'checked' : ''}>
+      <span>זמן שינה לפני הכוננות<small class="muted">מרווח בין סוף השמירה לתחילת הכוננות</small></span></label>
+    ${f.dawnSleep ? `<label class="field">שעות שינה לפחות
+      <input type="number" min="0.5" max="12" step="0.5" inputmode="decimal" value="${f.dawnSleepHours}" data-change="f-field" data-field="dawnSleepHours"></label>` : ''}
+    <h2 style="margin-top:var(--space-3)">מי זמין לכוננות <span class="muted">${sel.length} נבחרו</span>
+      <span><button class="link" data-action="dawn-ppl-all">בחר הכל</button><button class="link" data-action="dawn-ppl-none">נקה</button></span></h2>
+    <div class="chips">${chips(app, sel, 'toggle-dawn-person')}</div>
+  </div>`;
+}
+
 function errorsCard(app) {
   if (!app.setupIssues?.length) return '';
   return `<div class="card issues"><ul>${app.setupIssues
@@ -109,7 +134,7 @@ export function render(app) {
         <input type="number" min="0" step="15" inputmode="numeric" value="${f.minRestMin}" data-change="f-field" data-field="minRestMin"></label>
       <h2 style="margin-top:var(--space-4)">חריגות <button class="link" data-action="ex-add">+ הוסף חריגה</button></h2>
       ${exTags ? `<div class="chips">${exTags}</div>` : '<div class="muted">אין חריגות מוגדרות.</div>'}</div>`;
-  return `${seg}${errorsCard(app)}${times}${sections}${people}${rest}${cta}`;
+  return `${seg}${errorsCard(app)}${times}${sections}${people}${rest}${dawnAddCard(app, f)}${cta}`;
 }
 
 // ---- generation (also used by "ערבב מחדש") ----
@@ -122,6 +147,21 @@ export function runDawn(app, config) {
   const map = Object.fromEntries(app.people.map((p) => [p.id, p]));
   const counts = dawnCounts(S.getHistory(), config.date, app.settings.lookbackDays);
   return generateDawn({ ...config, seed: newSeed() }, map, counts);
+}
+
+/** Shift list + standby group planned together. Returns a result object, or {schedule:null, issues}. */
+export function runLinked(app, config, dawnConfig) {
+  const map = Object.fromEntries(app.people.map((p) => [p.id, p]));
+  const hist = S.getHistory(), days = app.settings.lookbackDays;
+  return generateLinked({ ...config, seed: newSeed() }, dawnConfig, map,
+    recentMinutes(hist, SHIFT_TYPES, config.date, days), dawnCounts(hist, dawnConfig.date, days));
+}
+
+function buildDawnConfig(app, f) {
+  return {
+    date: f.date, start: f.dawnStart, end: f.dawnEnd, others: f.dawnOthers, peopleIds: effectiveIds(app, f.dawnPeopleIds),
+    guardFromGroup: f.dawnGuard, sleepGapMin: f.dawnSleep ? Math.round((+f.dawnSleepHours || 0) * 60) : 0,
+  };
 }
 
 function buildConfig(app, type, f) {
@@ -148,9 +188,9 @@ function generate(app) {
     const cfg = buildConfig(app, type, f);
     const n = f.useSections && f.mode === 'separate' ? cfg.sections.flatMap((s) => s.peopleIds).length : cfg.peopleIds.length;
     if (!n) return app.toast('בחר לפחות משתתף אחד');
-    const { schedule, issues } = runShifts(app, cfg);
+    const { schedule, issues, ...dawn } = f.addDawn ? runLinked(app, cfg, buildDawnConfig(app, f)) : runShifts(app, cfg);
     if (!schedule) return (app.setupIssues = issues), app.render(), window.scrollTo(0, 0);
-    app.setResult({ kind: 'shifts', schedule, issues });
+    app.setResult({ kind: 'shifts', schedule, issues, ...dawn });
   }
   app.go('result');
 }
@@ -205,6 +245,12 @@ export const handlers = {
     f.sections.forEach((s) => (s.peopleIds = (s.peopleIds || []).filter((x) => x !== id)));
     if (!was) f.sections[i].peopleIds.push(id); // a person belongs to one section only
   }),
+  'f-check': (inp, e, app) => update(app, (f) => (f[inp.dataset.field] = inp.checked)),
+  'toggle-dawn': (inp, e, app) => update(app, (f) => (f.addDawn = inp.checked)),
+  'dawn-others': (b, e, app) => update(app, (f) => (f.dawnOthers = Math.max(0, Math.min(30, (+f.dawnOthers || 0) + +b.dataset.d)))),
+  'toggle-dawn-person': (b, e, app) => update(app, (f) => (f.dawnPeopleIds = toggle(effectiveIds(app, f.dawnPeopleIds), b.dataset.id))),
+  'dawn-ppl-all': (b, e, app) => update(app, (f) => (f.dawnPeopleIds = null)),
+  'dawn-ppl-none': (b, e, app) => update(app, (f) => (f.dawnPeopleIds = [])),
   others: (b, e, app) => update(app, (f) => (f.others = Math.max(0, Math.min(30, (+f.others || 0) + +b.dataset.d)))),
   'ex-add': (b, e, app) => openExceptionSheet(app, form(app), effectiveIds),
   'ex-del': (b, e, app) => update(app, (f) => f.exceptions.splice(+b.dataset.i, 1)),

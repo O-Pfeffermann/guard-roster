@@ -2,6 +2,7 @@
 import { overlap } from './time.js';
 import { mulberry32, shuffle } from './rng.js';
 import { allocateCounts, deriveAll } from './split.js';
+import { dawnFault } from './dawn.js';
 
 const W_HARD = 1e6, W_REST = 1e4, W_SPREAD = 1e2;
 
@@ -33,13 +34,16 @@ export function unavailOverlap(slot, unavail) {
 }
 
 function score(ctxs, state, derived, g) {
-  let hard = 0, spread = 0, dev = 0;
+  let hard = 0, rest = 0, spread = 0, dev = 0;
   derived.forEach((d, si) => {
     for (const sub of d.emptySubs) hard += (sub.end - sub.start) / 5;
     hard += d.dropped.length * 10;
     let lo = Infinity, hi = -Infinity;
     for (const s of d.slots) {
       hard += unavailOverlap(s, g.unavail) / 5;
+      const f = dawnFault(s, g.dawn);
+      if (f?.code === 'dawn_sleep') rest += f.minutes / 5;
+      else if (f) hard += f.minutes / 5;
       if (s.kind === 'flex') {
         const L = s.end - s.start;
         lo = Math.min(lo, L);
@@ -49,7 +53,6 @@ function score(ctxs, state, derived, g) {
     if (hi - lo > 5) spread += (hi - lo - 5) / 5;
     if (g.mode === 'rotate' && si > 0) dev += rotationDeviation(state[si - 1].order, state[si].order);
   });
-  let rest = 0;
   for (const r of restShortfalls(derived, g.minRest)) rest += (g.minRest - r.gap) / 5;
   return hard * W_HARD + rest * W_REST + spread * W_SPREAD + dev;
 }
@@ -131,7 +134,7 @@ function hillClimb(ctxs, state, g, history, deadline) {
 
 /**
  * Best state over seeded restarts. ctxs: section contexts (pool/pinned/subs/fixedLen);
- * g: {mode, unavail:{id:[[a,b]]}, minRest}; history: {id: recent minutes}.
+ * g: {mode, unavail:{id:[[a,b]]}, minRest, dawn?}; history: {id: recent minutes}.
  */
 export function search(ctxs, g, history, seed, { restarts = 30, budgetMs = 300 } = {}) {
   const rng = mulberry32(seed);

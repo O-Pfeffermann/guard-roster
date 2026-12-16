@@ -26,3 +26,17 @@ test('whatsapp text for dawn standby', () => {
   assert.ok(t.includes('⭐ מפקד: דני'));
   assert.ok(t.includes('כוננות עם שחר'));
 });
+
+test('whatsapp text: dawn standby attached to a shift list', () => {
+  const { schedule } = generateShifts({
+    type: 'mishtach', date: '2026-12-02', start: '22:00', end: '01:00', mode: 'single',
+    peopleIds: ['p1', 'p2', 'p3'], exceptions: [], seed: 3,
+  });
+  const people = { p1: { isCommander: true }, p2: {}, p3: {} };
+  const { roster } = generateDawn({ date: '2026-12-02', start: '05:30', end: '07:00', others: 2, peopleIds: ['p1', 'p2', 'p3'], seed: 1 }, people);
+  const t = toWhatsAppText({ kind: 'shifts', schedule, dawn: roster }, nameOf);
+  assert.ok(t.startsWith('*שמירת משטח*'));
+  assert.ok(t.includes('*כוננות עם שחר (⁦05:30–07:00⁩)*'));
+  assert.ok(t.includes('⭐ מפקד: דני'));
+  assert.ok(t.indexOf('⭐') > t.indexOf('00:00–01:00')); // standby group comes after the shifts
+});

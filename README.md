@@ -44,4 +44,10 @@ After changing files, bump `VERSION` in `sw.js` so phones pick up the new versio
 - **Minimum rest:** a configurable minimum rest between a person's shifts.
 - **When a constraint can't be met:** the list still covers all the time and shows a ⚠ message.
 - **Dawn standby:** 1 commander (⭐ in the roster) + N soldiers. They are chosen by fewest recent standbys, with random tie-breaks.
+  - It can also be attached to a ש.ג. or משטח list with the "הוסף כוננות עם שחר" toggle. The group then appears at the end of that list, including in the WhatsApp text and the image.
+  - The shifts and the group are then planned together by two rules, each with its own checkbox:
+    - the guard during the standby is one of the standby people, who are awake anyway (off: the guard is never in the group)
+    - standby people get a minimum sleep gap (default 4 hours) between their last shift and the standby
+  - If fairness alone can't satisfy the rules, the group is re-picked to fit. Anything still broken, also after a manual swap, is marked ⚠.
+  - With the toggle off, the guard list is built without any of this.
 - **History:** only lists that are confirmed (אשר ושמור) or shared are saved to history.

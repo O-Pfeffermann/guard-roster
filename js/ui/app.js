@@ -14,6 +14,9 @@ function defaultForms(settings) {
   const shift = () => ({
     date: todayISO(), start: '20:00', end: '08:00', useSections: false, mode: 'rotate',
     sections: [], peopleIds: null, minRestMin: settings.minRestMin, exceptions: [],
+    // optional כוננות עם שחר attached to this list
+    addDawn: false, dawnStart: settings.dawn.start, dawnEnd: settings.dawn.end, dawnOthers: settings.dawn.others, dawnPeopleIds: null,
+    dawnGuard: true, dawnSleep: true, dawnSleepHours: 4, // guard comes from the group; sleep before the standby
   });
   return {
     type: 'sg', sg: shift(), mishtach: shift(),
@@ -37,7 +40,7 @@ export const app = {
   people: S.getPeople(),
   settings: S.getSettings(),
   forms: null,
-  result: S.getResult(), // {kind:'shifts', schedule, issues} | {kind:'dawn', roster, issues}
+  result: S.getResult(), // {kind:'shifts', schedule, issues, dawn?, dawnIssues?} | {kind:'dawn', roster, issues}
   swapSel: null,
 
   nameOf(id) {

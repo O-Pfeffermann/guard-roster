@@ -1,11 +1,11 @@
 // Tab "תוצאה": the generated list, tap-to-swap, regenerate, share, confirm.
 import * as S from '../storage.js';
-import { fmt, fmtDur, fmtDateHe } from '../core/time.js';
+import { fmt, fmtDur, fmtDateHe, overlap } from '../core/time.js';
 import { issueText, SEVERITY_ICON, TYPE_LABEL } from '../core/messages.js';
 import { validate, swapSlots, minutesByPerson } from '../core/engine.js';
-import { dawnRecord } from '../core/dawn.js';
+import { dawnRecord, dawnFault } from '../core/dawn.js';
 import { toWhatsAppText, renderCanvas, shareText, shareImage } from '../share.js';
-import { runShifts, runDawn } from './config-view.js';
+import { runShifts, runDawn, runLinked } from './config-view.js';
 import { esc, ltrSpan } from './dom.js';
 
 const range = (a, b) => `${fmt(a)}–${fmt(b)}`;
@@ -31,9 +31,18 @@ function shiftsHtml(app, s) {
     }).join('')}</ul>`).join('');
 }
 
-function dawnHtml(app, r) {
-  const row = (id, label, idx) => `<li class="shift" data-action="dawn-pick" data-idx="${idx}">
-      <span class="time">${label}</span><span class="name">${esc(app.nameOf(id))}</span><span class="dur">החלף ›</span></li>`;
+/** schedule: the shift list this group is attached to, if any (marks who is on guard or short on sleep). */
+function dawnHtml(app, r, schedule) {
+  const d = schedule?.constraints.dawn;
+  const slots = d ? schedule.sections.flatMap((s) => s.slots) : [];
+  const row = (id, label, idx) => {
+    const mine = slots.filter((s) => s.personId === id);
+    const bad = mine.some((s) => dawnFault(s, d));
+    const guard = mine.find((s) => overlap(s.start, s.end, d.start, d.end));
+    const note = `${bad ? '⚠️ ' : ''}${guard ? `שומר ${ltrSpan(range(guard.start, guard.end))}` : 'החלף ›'}`;
+    return `<li class="shift${bad ? ' warn' : ''}" data-action="dawn-pick" data-idx="${idx}">
+      <span class="time">${label}</span><span class="name">${esc(app.nameOf(id))}</span><span class="dur">${note}</span></li>`;
+  };
   return `<ul class="list">${row(r.commanderId, '⭐ מפקד', -1)}${r.memberIds.map((id, i) => row(id, `${i + 1}.`, i)).join('')}</ul>`;
 }
 
@@ -51,9 +60,11 @@ export function render(app) {
     <div class="card">
       <h2>${TYPE_LABEL[obj.type]}<span class="muted">${fmtDateHe(obj.date)} · ${ltrSpan(when)}</span></h2>
       ${isDawn ? dawnHtml(app, obj) : shiftsHtml(app, obj)}
+      ${res.dawn ? `<div class="sec-head"><span>${TYPE_LABEL.dawn}</span>${ltrSpan(`${res.dawn.start}–${res.dawn.end}`)}</div>
+        ${dawnHtml(app, res.dawn, obj)}` : ''}
       ${!isDawn && !app.swapSel ? '<p class="muted" style="margin-bottom:0">לחיצה על שם ואז על שם נוסף מחליפה ביניהם.</p>' : ''}
     </div>
-    ${issuesCard(app, res.issues || [])}
+    ${issuesCard(app, [...(res.issues || []), ...(res.dawnIssues || [])])}
     <div class="sticky-cta"><div>
       <div class="actions">
         <button class="btn" data-action="regen">🔀 ערבב מחדש</button>
@@ -66,6 +77,7 @@ export function render(app) {
 }
 
 const slotAt = (s, [si, k]) => s.sections[si].slots[k];
+const dawnOf = (res) => res.roster || res.dawn; // standalone list, or the group attached to a shift list
 
 function confirmResult(app, silent) {
   const res = app.result;
@@ -74,6 +86,7 @@ function confirmResult(app, silent) {
     scheduleId: obj.id, type: obj.type, date: obj.date,
     minutesByPerson: res.kind === 'dawn' ? dawnRecord(obj) : minutesByPerson(obj),
   });
+  if (res.dawn) S.addHistory({ scheduleId: res.dawn.id, type: 'dawn', date: res.dawn.date, minutesByPerson: dawnRecord(res.dawn) });
   obj.confirmedAt = Date.now();
   app.setResult(res);
   app.render();
@@ -111,7 +124,7 @@ export const handlers = {
   },
   'swap-cancel': (b, e, app) => { app.swapSel = null; app.render(); },
   'dawn-pick': (li, e, app) => {
-    const r = app.result.roster;
+    const r = dawnOf(app.result);
     const idx = +li.dataset.idx;
     const inList = new Set([r.commanderId, ...r.memberIds]);
     const pool = app.activePeople().filter((p) => !inList.has(p.id) && (r.config.peopleIds || []).includes(p.id));
@@ -123,21 +136,29 @@ export const handlers = {
       <div class="sheet-actions"><button class="btn" data-action="sheet-close" style="grid-column:1/-1">ביטול</button></div>`);
   },
   'dawn-replace': (b, e, app) => {
-    const r = app.result.roster;
+    const r = dawnOf(app.result);
     const idx = +b.dataset.idx;
     if (idx < 0) r.commanderId = b.dataset.id;
     else r.memberIds[idx] = b.dataset.id;
+    const s = app.result.schedule;
+    if (s?.constraints.dawn) {
+      s.constraints.dawn.group = [r.commanderId, ...r.memberIds];
+      app.result.issues = validate(s);
+    }
     app.closeSheet();
     changed(app);
   },
   regen: (b, e, app) => {
     const res = app.result;
     const old = res.kind === 'dawn' ? res.roster : res.schedule;
-    const out = res.kind === 'dawn' ? runDawn(app, old.config) : runShifts(app, old.config);
+    const out = res.kind === 'dawn' ? runDawn(app, old.config)
+      : res.dawn ? runLinked(app, old.config, res.dawn.config) : runShifts(app, old.config);
     const fresh = out.roster || out.schedule;
     if (!fresh) return app.toast('לא ניתן ליצור מחדש — בדוק את ההגדרות');
     fresh.id = old.id; // same id: history entry gets replaced, not doubled
-    app.setResult(res.kind === 'dawn' ? { kind: 'dawn', roster: fresh, issues: out.issues } : { kind: 'shifts', schedule: fresh, issues: out.issues });
+    const next = res.kind === 'dawn' ? { kind: 'dawn', roster: fresh, issues: out.issues } : { kind: 'shifts', schedule: fresh, issues: out.issues };
+    if (out.dawn) Object.assign(next, { dawn: { ...out.dawn, id: res.dawn.id }, dawnIssues: out.dawnIssues });
+    app.setResult(next);
     if (old.confirmedAt) app.toast('שים לב: יש לאשר שוב כדי לעדכן את ההיסטוריה');
     app.render();
   },

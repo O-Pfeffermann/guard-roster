@@ -1,12 +1,12 @@
 // Offline app shell. Bump VERSION when the file list changes.
-const VERSION = 'v1';
+const VERSION = 'v2';
 const CACHE = `guard-roster-${VERSION}`;
 const FILES = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest',
   'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
   'js/storage.js', 'js/share.js',
   'js/core/time.js', 'js/core/rng.js', 'js/core/messages.js', 'js/core/split.js',
-  'js/core/assign.js', 'js/core/engine.js', 'js/core/fairness.js', 'js/core/dawn.js',
+  'js/core/assign.js', 'js/core/engine.js', 'js/core/fairness.js', 'js/core/dawn.js', 'js/core/linked.js',
   'js/ui/app.js', 'js/ui/dom.js', 'js/ui/roster-view.js', 'js/ui/config-view.js',
   'js/ui/exceptions.js', 'js/ui/result-view.js',
 ];

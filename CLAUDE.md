@@ -44,6 +44,10 @@ These modules never touch the DOM or `localStorage`, so the tests import them di
 - `separate`: each section has its own disjoint set of people.
 
 **Dawn standby:** `dawn.js` picks the group (1 commander + N others) with no time split. Fairness is a count of recent standbys, sorted with `count + rng()*0.99`, so randomness only breaks ties.
+- A ש.ג. or משטח result can carry an attached group, `result.dawn` (a roster), plus `result.dawnIssues`.
+- `linked.js` (`generateLinked`) plans both together. It picks a group by fairness, then fits the shifts around it. If warnings remain, it re-picks the group to suit the shifts (`preferIds` / `avoidIds`) and tries again.
+- The rules (`guardFromGroup`, `sleepGap`) live in one place, `dawnFault(slot, dawn)`. Both the search score and `validate()` use it, reading `schedule.constraints.dawn`. If the group changes, update `constraints.dawn.group` and call `validate()` again.
+- Confirming such a result writes two history records: the shift minutes and the dawn record. Regenerate keeps both ids.
 
 **Issues:** issues are `{severity, code, params}`. All Hebrew text comes from `messages.js` (`issueText`). To add an issue, add a new code there.
 
