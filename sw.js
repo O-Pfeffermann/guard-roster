@@ -1,5 +1,5 @@
-// Offline app shell. Bump VERSION when the file list changes.
-const VERSION = 'v2';
+// Offline app shell. Bump VERSION on EVERY change: phones only update when it changes.
+const VERSION = 'v3';
 const CACHE = `guard-roster-${VERSION}`;
 const FILES = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest',
@@ -12,7 +12,7 @@ const FILES = [
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
@@ -23,24 +23,13 @@ self.addEventListener('activate', (e) => {
   );
 });
 
-// Stale-while-revalidate: answer from cache instantly (works offline), refresh the cache in
-// the background so the next launch gets updates.
+// Cache only, never refreshed file by file: modules from two versions must not run together
+// (a new engine with an old split.js once produced a list with a hole in it).
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
   e.respondWith(
-    caches.open(CACHE).then(async (cache) => {
-      const hit = await cache.match(e.request, { ignoreSearch: true });
-      const net = fetch(e.request)
-        .then((res) => {
-          if (res.ok) cache.put(e.request, res.clone());
-          return res;
-        })
-        .catch(() => hit);
-      if (hit) {
-        e.waitUntil(net);
-        return hit;
-      }
-      return net;
-    }),
+    caches.open(CACHE)
+      .then((cache) => cache.match(e.request, { ignoreSearch: true }))
+      .then((hit) => hit || fetch(e.request)),
   );
 });

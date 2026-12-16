@@ -2,12 +2,16 @@
 import { DAY, parseHHMM, toAbs, rangeAbs, roundTo5 } from './time.js';
 import { issue } from './messages.js';
 import { subIntervals } from './split.js';
-import { search, restShortfalls, unavailOverlap } from './assign.js';
+import { search, restShortfalls, backToBack, unavailOverlap } from './assign.js';
 import { dawnFault } from './dawn.js';
+
+/** Upper limit for shifts per person. */
+export const MAX_ROUNDS = 10;
 
 /**
  * config: {type, date, start, end, mode:'single'|'rotate'|'separate',
  *   sections:[{id,name,start,end,peopleIds?}], peopleIds, minRestMin,
+ *   rounds: shifts per person in each section (default 1; the person's time is split between them),
  *   exceptions:[{personId, kind:'fixedLength'|'fixedSlot'|'unavailable'|'exclude',
  *                sectionId?, lengthMin?, from?, to?}], seed}
  * history: {personId: recent minutes}. opts.dawn: standby rules to respect (see dawnFault), set by linked.js.
@@ -17,7 +21,7 @@ export function generateShifts(config, history = {}, opts = {}) {
   const n = normalize(config);
   if (n.issues.some((i) => i.severity === 'error')) return { schedule: null, issues: n.issues };
 
-  const g = { mode: n.mode, unavail: n.unavail, minRest: n.minRest, dawn: opts.dawn };
+  const g = { mode: n.mode, unavail: n.unavail, minRest: n.minRest, rounds: n.rounds, dawn: opts.dawn };
   const { derived } = search(n.ctxs, g, history, config.seed >>> 0, opts);
 
   const genIssues = n.issues.slice();
@@ -35,7 +39,7 @@ export function generateShifts(config, history = {}, opts = {}) {
     start: n.start,
     end: n.end,
     config: structuredClone(config),
-    constraints: { unavail: n.unavail, minRest: n.minRest, dawn: opts.dawn || null },
+    constraints: { unavail: n.unavail, minRest: n.minRest, rounds: n.rounds, dawn: opts.dawn || null },
     sections: n.ctxs.map((ctx, si) => ({
       id: ctx.id,
       name: ctx.name,
@@ -141,7 +145,8 @@ export function normalize(config) {
     return { id: s.id, name: s.name, start: s.start, end: s.end, pool, pinned, subs, fixedLen };
   });
 
-  return { start, end, mode, ctxs, unavail, minRest: Math.max(0, roundTo5(+config.minRestMin || 0)), issues };
+  const rounds = Math.min(MAX_ROUNDS, Math.max(1, Math.round(+config.rounds) || 1));
+  return { start, end, mode, rounds, ctxs, unavail, minRest: Math.max(0, roundTo5(+config.minRestMin || 0)), issues };
 }
 
 function coveredMinutes(windows, a, b) {
@@ -164,13 +169,13 @@ function coveredMinutes(windows, a, b) {
  * generation issues + current violations. Each issue may carry params.refs [[si, k], ...].
  */
 export function validate(schedule) {
-  const { unavail, minRest, dawn } = schedule.constraints;
+  const { unavail, minRest, dawn, rounds = 1 } = schedule.constraints;
   const out = (schedule.genIssues || []).slice();
   schedule.sections.forEach((sec) => sec.slots.forEach((s) => (s.warn = false)));
 
   schedule.sections.forEach((sec, si) => {
     let t = sec.start;
-    const seen = new Set();
+    const seen = {};
     sec.slots.forEach((s, k) => {
       if (s.start > t) out.push(issue('warn', 'gap', { from: t, to: s.start }));
       t = Math.max(t, s.end);
@@ -183,11 +188,11 @@ export function validate(schedule) {
         s.warn = true;
         out.push(issue('warn', f.code, { personId: s.personId, from: s.start, to: s.end, gap: f.gap, min: dawn.sleepGap }));
       }
-      if (seen.has(s.personId)) {
+      seen[s.personId] = (seen[s.personId] || 0) + 1;
+      if (seen[s.personId] > rounds) {
         s.warn = true;
-        out.push(issue('warn', 'double', { personId: s.personId, sec: sec.name }));
+        out.push(issue('warn', rounds > 1 ? 'extra_shift' : 'double', { personId: s.personId, sec: sec.name, max: rounds }));
       }
-      seen.add(s.personId);
     });
     if (t < sec.end) out.push(issue('warn', 'gap', { from: t, to: sec.end }));
     const flex = sec.slots.filter((s) => s.kind === 'flex').map((s) => s.end - s.start);
@@ -195,6 +200,11 @@ export function validate(schedule) {
     if (diff > 5) out.push(issue('info', 'spread', { diff, sec: sec.name }));
   });
 
+  if (rounds > 1)
+    for (const r of backToBack(schedule.sections)) {
+      schedule.sections[r.b.si].slots[r.b.k].warn = true;
+      out.push(issue('warn', 'back_to_back', { personId: r.personId, from: r.a.start, to: r.b.end }));
+    }
   for (const r of restShortfalls(schedule.sections, minRest)) {
     schedule.sections[r.b.si].slots[r.b.k].warn = true;
     out.push(issue('warn', 'rest_violated', { personId: r.personId, gap: Math.max(0, r.gap), min: minRest }));

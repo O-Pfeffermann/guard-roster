@@ -20,7 +20,7 @@ The app has to be served over **HTTPS**, for example from GitHub Pages or Netlif
 - **iPhone Safari:** open the link, then choose Share → "הוסף למסך הבית".
 
 After the first open, the app works fully offline.
-After changing files, bump `VERSION` in `sw.js` so phones pick up the new version.
+After **any** change, bump `VERSION` in `sw.js`; otherwise phones keep the old version.
 
 ## Layout
 | Path | What |
@@ -33,6 +33,7 @@ After changing files, bump `VERSION` in `sw.js` so phones pick up the new versio
 
 ## Rules the engine follows
 - **Shift lengths:** within each section, every shift is a multiple of 5 minutes, and lengths differ by at most 5 minutes. The leftover 5-minute chunks go to whoever has the fewest recent minutes. Recent minutes are ש.ג. and משטח combined, over the last N days, which you set in settings.
+- **Shifts per person:** "משמרות לכל אדם" splits each person's time into 2, 3 or more shorter shifts (up to 10). The list rotates through everybody, nobody stands twice in a row if it can be avoided, and totals still differ by at most 5 minutes. With sections, the number applies inside each section.
 - **Section modes:**
   - "אותם אנשים בכל קטע": everyone stands once per section, in the same rotation order.
   - "אנשים שונים לכל קטע": each section has its own people.

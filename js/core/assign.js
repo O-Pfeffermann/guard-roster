@@ -33,6 +33,36 @@ export function unavailOverlap(slot, unavail) {
   return m;
 }
 
+/** Pairs of back-to-back shifts by the same person: [{personId, a, b}] (slots also carry si, k). */
+export function backToBack(sections) {
+  const all = sections.flatMap((sec, si) => sec.slots.map((s, k) => ({ ...s, si, k })));
+  const out = [];
+  for (let i = 1; i < all.length; i++)
+    if (all[i].personId === all[i - 1].personId && all[i].start === all[i - 1].end)
+      out.push({ personId: all[i].personId, a: all[i - 1], b: all[i] });
+  return out;
+}
+
+/** How far an order is from a full rotation, where everybody else stands between two shifts of a person. */
+function spacingDeviation(order) {
+  const n = new Set(order).size;
+  const last = {};
+  let d = 0;
+  order.forEach((id, i) => {
+    if (id in last) d += Math.max(0, n - (i - last[id]));
+    last[id] = i;
+  });
+  return d;
+}
+
+/** Spread (max - min) of total flexible minutes per person, over the given sections. */
+function totalSpread(secs) {
+  const t = {};
+  for (const sec of secs) for (const s of sec.slots) if (s.kind === 'flex') t[s.personId] = (t[s.personId] || 0) + s.end - s.start;
+  const v = Object.values(t);
+  return v.length ? Math.max(...v) - Math.min(...v) : 0;
+}
+
 function score(ctxs, state, derived, g) {
   let hard = 0, rest = 0, spread = 0, dev = 0;
   derived.forEach((d, si) => {
@@ -51,8 +81,14 @@ function score(ctxs, state, derived, g) {
       }
     }
     if (hi - lo > 5) spread += (hi - lo - 5) / 5;
-    if (g.mode === 'rotate' && si > 0) dev += rotationDeviation(state[si - 1].order, state[si].order);
+    if (g.mode === 'rotate' && g.rounds === 1 && si > 0) dev += rotationDeviation(state[si - 1].order, state[si].order);
   });
+  if (g.rounds > 1) {
+    rest += backToBack(derived).length * 12;
+    const orders = state.map((s) => s.order);
+    for (const o of g.mode === 'separate' ? orders : [orders.flat()]) dev += spacingDeviation(o);
+    for (const secs of g.mode === 'separate' ? derived.map((d) => [d]) : [derived]) spread += Math.max(0, totalSpread(secs) - 5) / 5;
+  }
   for (const r of restShortfalls(derived, g.minRest)) rest += (g.minRest - r.gap) / 5;
   return hard * W_HARD + rest * W_REST + spread * W_SPREAD + dev;
 }
@@ -72,7 +108,8 @@ function initialState(ctxs, g, rng) {
     base = shuffle(all, rng);
   }
   return ctxs.map((c) => {
-    const order = base ? base.filter((id) => c.pool.includes(id)) : shuffle(c.pool, rng);
+    const once = base ? base.filter((id) => c.pool.includes(id)) : shuffle(c.pool, rng);
+    const order = Array.from({ length: g.rounds }, () => once).flat();
     const lengths = c.subs.map((s) => s.end - s.start);
     return { order, counts: allocateCounts(lengths, order.length) };
   });
@@ -97,15 +134,15 @@ function hillClimb(ctxs, state, g, history, deadline) {
 
   for (let pass = 0; pass < 20 && cur > 0; pass++) {
     let improved = false;
-    // Rotate mode: swap two people in every section at once (keeps the rotation intact).
-    if (g.mode === 'rotate') {
+    // Several shifts per person: exchange two people everywhere at once (keeps the rotation intact).
+    if (g.mode === 'rotate' || g.rounds > 1) {
       const all = state[0] ? [...new Set(state.flatMap((s) => s.order))] : [];
       for (let i = 0; i < all.length; i++)
         for (let j = i + 1; j < all.length; j++) {
           const swapAll = () =>
             state.forEach((s) => {
-              const a = s.order.indexOf(all[i]), b = s.order.indexOf(all[j]);
-              if (a >= 0 && b >= 0) swapIn(s.order, a, b);
+              if (!s.order.includes(all[i]) || !s.order.includes(all[j])) return;
+              s.order.forEach((id, k) => (s.order[k] = id === all[i] ? all[j] : id === all[j] ? all[i] : id));
             });
           improved = tryMove(swapAll, swapAll) || improved;
         }
@@ -114,6 +151,7 @@ function hillClimb(ctxs, state, g, history, deadline) {
       const n = s.order.length;
       for (let i = 0; i < n; i++)
         for (let j = i + 1; j < n; j++) {
+          if (s.order[i] === s.order[j]) continue;
           const sw = () => swapIn(s.order, i, j);
           improved = tryMove(sw, sw) || improved;
         }
@@ -134,7 +172,7 @@ function hillClimb(ctxs, state, g, history, deadline) {
 
 /**
  * Best state over seeded restarts. ctxs: section contexts (pool/pinned/subs/fixedLen);
- * g: {mode, unavail:{id:[[a,b]]}, minRest, dawn?}; history: {id: recent minutes}.
+ * g: {mode, unavail:{id:[[a,b]]}, minRest, rounds, dawn?}; history: {id: recent minutes}.
  */
 export function search(ctxs, g, history, seed, { restarts = 30, budgetMs = 300 } = {}) {
   const rng = mulberry32(seed);

@@ -43,6 +43,8 @@ These modules never touch the DOM or `localStorage`, so the tests import them di
 - `rotate`: the same people stand in every section, in the same order.
 - `separate`: each section has its own disjoint set of people.
 
+**Shifts per person:** with `config.rounds` > 1, a section's `order` holds each person `rounds` times, so never assume ids in it are unique. `deriveSub` hands out the +5 chunks one per person before anyone gets a second. The score adds back-to-back, spacing and total-minutes terms.
+
 **Dawn standby:** `dawn.js` picks the group (1 commander + N others) with no time split. Fairness is a count of recent standbys, sorted with `count + rng()*0.99`, so randomness only breaks ties.
 - A ש.ג. or משטח result can carry an attached group, `result.dawn` (a roster), plus `result.dawnIssues`.
 - `linked.js` (`generateLinked`) plans both together. It picks a group by fairness, then fits the shifts around it. If warnings remain, it re-picks the group to suit the shifts (`preferIds` / `avoidIds`) and tries again.
@@ -72,8 +74,8 @@ These modules never touch the DOM or `localStorage`, so the tests import them di
 - **Abbreviations:** use the Hebrew geresh `׳` (as in `דק׳`), never an ASCII apostrophe, which renders on the wrong side.
 
 ### Service worker (`sw.js`)
-- It is stale-while-revalidate, so a change shows up on the **second** load.
-- When you add, rename or remove a file, update the `FILES` precache list and bump `VERSION`.
+- It is cache-only: each `VERSION` is downloaded as one full set (bypassing the HTTP cache) and swapped in whole. Don't go back to refreshing files one by one; mixed module versions once produced a list with a hole in it.
+- Bump `VERSION` on **every** change, or phones never get it. The change shows up on the **second** load. Update `FILES` when you add, rename or remove a file.
 - During local testing, clear stale caches by unregistering the service worker and deleting its caches from the page.
 
 ### Design

@@ -13,7 +13,7 @@ export { esc } from './dom.js';
 function defaultForms(settings) {
   const shift = () => ({
     date: todayISO(), start: '20:00', end: '08:00', useSections: false, mode: 'rotate',
-    sections: [], peopleIds: null, minRestMin: settings.minRestMin, exceptions: [],
+    sections: [], peopleIds: null, rounds: 1, minRestMin: settings.minRestMin, exceptions: [],
     // optional כוננות עם שחר attached to this list
     addDawn: false, dawnStart: settings.dawn.start, dawnEnd: settings.dawn.end, dawnOthers: settings.dawn.others, dawnPeopleIds: null,
     dawnGuard: true, dawnSleep: true, dawnSleepHours: 4, // guard comes from the group; sleep before the standby

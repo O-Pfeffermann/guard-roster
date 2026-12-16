@@ -1,8 +1,8 @@
 // Tab "יצירה": guard type, times, sections, participants, rest, exceptions -> generate.
 import * as S from '../storage.js';
-import { parseHHMM, fmt, DAY } from '../core/time.js';
+import { parseHHMM, fmt, fmtDur, roundTo5, rangeAbs, DAY } from '../core/time.js';
 import { newSeed } from '../core/rng.js';
-import { generateShifts } from '../core/engine.js';
+import { generateShifts, MAX_ROUNDS } from '../core/engine.js';
 import { generateDawn } from '../core/dawn.js';
 import { generateLinked } from '../core/linked.js';
 import { recentMinutes, dawnCounts, SHIFT_TYPES } from '../core/fairness.js';
@@ -70,6 +70,20 @@ function separatePeople(app, f) {
   }).join('');
 }
 
+/** How many shifts each person's time is split into. */
+function roundsCard(app, f) {
+  const n = effectiveIds(app, f.peopleIds).length;
+  let hint = 'הזמן של כל אחד מתחלק לכמה משמרות קצרות, עם הפסקה ביניהן.';
+  if (!f.useSections && n && f.start && f.end) {
+    const [a, b] = rangeAbs(f.start, f.end, parseHHMM(f.start));
+    const each = fmtDur(roundTo5((b - a) / n / f.rounds));
+    hint = f.rounds === 1 ? `כל אחד שומר פעם אחת, בערך ${each}` : `כל אחד שומר ${f.rounds} פעמים, בערך ${each} בכל פעם`;
+  }
+  return `<div class="card"><div class="row" style="justify-content:space-between"><span>משמרות לכל אדם${f.useSections ? ' בכל קטע' : ''}</span>
+      <span class="stepper"><button data-action="rounds" data-d="-1" aria-label="פחות משמרות">−</button><output>${f.rounds}</output><button data-action="rounds" data-d="1" aria-label="יותר משמרות">+</button></span></div>
+    <div class="muted" style="margin-top:var(--space-2)">${hint}</div></div>`;
+}
+
 function dawnAddCard(app, f) {
   const head = `<h2>הוסף כוננות עם שחר
       <input type="checkbox" class="switch" data-change="toggle-dawn" aria-label="הוסף כוננות עם שחר" ${f.addDawn ? 'checked' : ''}></h2>`;
@@ -134,7 +148,7 @@ export function render(app) {
         <input type="number" min="0" step="15" inputmode="numeric" value="${f.minRestMin}" data-change="f-field" data-field="minRestMin"></label>
       <h2 style="margin-top:var(--space-4)">חריגות <button class="link" data-action="ex-add">+ הוסף חריגה</button></h2>
       ${exTags ? `<div class="chips">${exTags}</div>` : '<div class="muted">אין חריגות מוגדרות.</div>'}</div>`;
-  return `${seg}${errorsCard(app)}${times}${sections}${people}${rest}${dawnAddCard(app, f)}${cta}`;
+  return `${seg}${errorsCard(app)}${times}${sections}${people}${roundsCard(app, f)}${rest}${dawnAddCard(app, f)}${cta}`;
 }
 
 // ---- generation (also used by "ערבב מחדש") ----
@@ -172,6 +186,7 @@ function buildConfig(app, type, f) {
     sections: f.useSections ? f.sections.map((s) => ({ ...s, peopleIds: effectiveIds(app, s.peopleIds || []) })) : [],
     peopleIds: sep ? [] : effectiveIds(app, f.peopleIds),
     minRestMin: +f.minRestMin || 0,
+    rounds: f.rounds,
     exceptions: f.exceptions.filter((e) => app.people.some((p) => p.id === e.personId)),
   };
 }
@@ -251,6 +266,7 @@ export const handlers = {
   'toggle-dawn-person': (b, e, app) => update(app, (f) => (f.dawnPeopleIds = toggle(effectiveIds(app, f.dawnPeopleIds), b.dataset.id))),
   'dawn-ppl-all': (b, e, app) => update(app, (f) => (f.dawnPeopleIds = null)),
   'dawn-ppl-none': (b, e, app) => update(app, (f) => (f.dawnPeopleIds = [])),
+  rounds: (b, e, app) => update(app, (f) => (f.rounds = Math.max(1, Math.min(MAX_ROUNDS, (+f.rounds || 1) + +b.dataset.d)))),
   others: (b, e, app) => update(app, (f) => (f.others = Math.max(0, Math.min(30, (+f.others || 0) + +b.dataset.d)))),
   'ex-add': (b, e, app) => openExceptionSheet(app, form(app), effectiveIds),
   'ex-del': (b, e, app) => update(app, (f) => f.exceptions.splice(+b.dataset.i, 1)),

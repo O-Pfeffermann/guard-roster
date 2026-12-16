@@ -43,57 +43,52 @@ export function allocateCounts(lengths, n) {
 
 /**
  * Lengths for one free sub-interval.
- * members: ordered ids; fixedLen: {id: minutes}; weightOf(id): recent minutes (lower = gets +5 first).
+ * members: ordered ids (a person may appear several times = several shifts); fixedLen: {id: minutes per shift};
+ * weightOf(id): recent minutes (lower = gets +5 first).
  * Returns {slots:[{start,end,personId,kind}], dropped:[ids], fixedIgnored:[ids]}.
  */
 export function deriveSub(sub, members, fixedLen, weightOf) {
   const len = sub.end - sub.start;
-  let fixedIds = members.filter((id) => fixedLen[id] != null);
-  let flex = members.filter((id) => fixedLen[id] == null);
-  let fixedSum = fixedIds.reduce((s, id) => s + fixedLen[id], 0);
+  const nth = {}; // id -> shifts seen so far
+  const shifts = members.map((id, i) => ({ id, i, turn: (nth[id] = (nth[id] ?? -1) + 1), fixed: fixedLen[id] != null, L: 0 }));
+  let flex = shifts.filter((s) => !s.fixed);
+  let fixedSum = shifts.reduce((t, s) => t + (s.fixed ? fixedLen[s.id] : 0), 0);
   let fixedIgnored = [];
 
   const cannotHonour =
-    fixedIds.length &&
+    flex.length < shifts.length &&
     ((flex.length === 0 && fixedSum !== len) || len - fixedSum < 5 * flex.length);
   if (cannotHonour) {
-    fixedIgnored = fixedIds;
-    fixedIds = [];
-    flex = members.slice();
+    fixedIgnored = [...new Set(shifts.filter((s) => s.fixed).map((s) => s.id))];
+    shifts.forEach((s) => (s.fixed = false));
+    flex = shifts;
     fixedSum = 0;
   }
-
-  const lengths = {};
-  for (const id of fixedIds) lengths[id] = fixedLen[id];
+  for (const s of shifts) if (s.fixed) s.L = fixedLen[s.id];
 
   const units = Math.max(0, Math.round((len - fixedSum) / 5));
   const m = flex.length;
-  const dropped = [];
   if (m) {
-    // Lowest weight first; ties keep the order of the list.
-    const ranked = flex
-      .map((id, i) => ({ id, i, w: weightOf(id) }))
-      .sort((a, b) => a.w - b.w || a.i - b.i);
-    if (units < m) {
-      ranked.forEach((r, k) => (lengths[r.id] = k < units ? 5 : 0));
-    } else {
-      const base = Math.floor(units / m) * 5;
-      const extra = units % m;
-      ranked.forEach((r, k) => (lengths[r.id] = base + (k < extra ? 5 : 0)));
-    }
+    const base = Math.floor(units / m) * 5;
+    const extra = units % m;
+    // +5 goes once to everybody before anyone gets a second one, so totals differ by 5 at most.
+    // Within a round: lowest weight first; ties keep the order of the list.
+    flex
+      .map((s) => ({ s, w: weightOf(s.id) }))
+      .sort((a, b) => a.s.turn - b.s.turn || a.w - b.w || a.s.i - b.s.i)
+      .forEach(({ s }, k) => (s.L = base + (k < extra ? 5 : 0)));
   }
 
   const slots = [];
+  const dropped = [];
   let t = sub.start;
-  for (const id of members) {
-    const L = lengths[id];
-    if (!L) {
-      dropped.push(id);
+  for (const s of shifts) {
+    if (!s.L) {
+      dropped.push(s.id);
       continue;
     }
-    const kind = fixedIds.includes(id) ? 'fixedLen' : 'flex';
-    slots.push({ start: t, end: t + L, personId: id, kind });
-    t += L;
+    slots.push({ start: t, end: t + s.L, personId: s.id, kind: s.fixed ? 'fixedLen' : 'flex' });
+    t += s.L;
   }
   return { slots, dropped, fixedIgnored };
 }
