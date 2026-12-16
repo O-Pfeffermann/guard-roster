@@ -13,7 +13,7 @@ const dawnRows = (r, nameOf) => [
 
 /**
  * Normalised rows for text + image.
- * result = {kind:'shifts', schedule, dawn?} | {kind:'dawn', roster}. `dawn` is a standby group attached to a shift list.
+ * result = {kind:'shifts', schedule, dawn?} | {kind:'dawn' | 'kitchen', roster}. `dawn` is a standby group attached to a shift list.
  */
 export function toRows(result, nameOf) {
   if (result.kind === 'dawn') {
@@ -22,6 +22,13 @@ export function toRows(result, nameOf) {
       title: TYPE_LABEL.dawn,
       sub: `${fmtDateHe(r.date)} · ${r.start}–${r.end}`,
       groups: [{ name: '', dawn: true, rows: dawnRows(r, nameOf) }],
+    };
+  }
+  if (result.kind === 'kitchen') {
+    const r = result.roster;
+    return {
+      title: TYPE_LABEL.kitchen, sub: fmtDateHe(r.date),
+      groups: [{ name: '', nameOnly: true, rows: [{ time: '', name: nameOf(r.personId), dur: '' }] }],
     };
   }
   const s = result.schedule;
@@ -45,7 +52,7 @@ export function toWhatsAppText(result, nameOf) {
     if (g.name) lines.push(`*${g.name.replace(/\d\d:\d\d–\d\d:\d\d/g, ltr)}*`);
     for (const r of g.rows) {
       if (g.dawn) lines.push(`${RLM}${r.time === 'מפקד' ? '⭐ מפקד:' : `${r.time}.`} ${r.name}`);
-      else lines.push(`${RLM}${ltr(r.time)}  ${r.name}`);
+      else lines.push(g.nameOnly ? `${RLM}🍽️ ${r.name}` : `${RLM}${ltr(r.time)}  ${r.name}`);
     }
     lines.push('');
   }
@@ -93,7 +100,7 @@ export function renderCanvas(result, nameOf, { dark = false } = {}) {
       y += GH;
     }
     const isDawnTime = !!g.dawn;
-    const timeW = isDawnTime ? 90 : 170;
+    const timeW = g.nameOnly ? 0 : isDawnTime ? 90 : 170;
     g.rows.forEach((r, i) => {
       const base = y + ROW / 2 + 8;
       txt(r.time, W - PAD, base, {
@@ -126,6 +133,14 @@ export async function shareText(text) {
   return 'copied';
 }
 
+function download(blob, filename) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
 /** 'shared' | 'downloaded' | 'cancelled' */
 export async function shareImage(canvas, filename) {
   const blob = await toBlob(canvas);
@@ -138,10 +153,36 @@ export async function shareImage(canvas, filename) {
       if (e?.name === 'AbortError') return 'cancelled';
     }
   }
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = filename;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  download(blob, filename);
+  return 'downloaded';
+}
+
+/** Several lists in one message, then per-person totals. records: history records; lists: ready texts. */
+export function toSummaryText(lists, records, nameOf, days) {
+  const t = {};
+  for (const r of records)
+    for (const [id, m] of Object.entries(r.minutesByPerson)) {
+      t[id] ||= { min: 0, dawn: 0, kitchen: 0 };
+      if (r.type === 'dawn' || r.type === 'kitchen') t[id][r.type]++;
+      else t[id].min += m;
+    }
+  const totals = Object.entries(t)
+    .sort(([, a], [, b]) => b.min - a.min || b.dawn - a.dawn)
+    .map(([id, v]) => `${RLM}${nameOf(id)}: ${[v.min && fmtDur(v.min), v.dawn && `כוננות ×${v.dawn}`, v.kitchen && `מטבח ×${v.kitchen}`].filter(Boolean).join(' · ')}`);
+  return [...lists, [`*סך הכל ב-${days} הימים האחרונים*`, ...totals].join('\n')].join('\n\n———\n\n');
+}
+
+/** Share a text file, with a covering note where supported. 'shared' | 'downloaded' | 'cancelled' */
+export async function shareFile(content, filename, note) {
+  const file = new File([content], filename, { type: 'text/plain' });
+  if (navigator.canShare?.({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file], text: note });
+      return 'shared';
+    } catch (e) {
+      if (e?.name === 'AbortError') return 'cancelled';
+    }
+  }
+  download(file, filename);
   return 'downloaded';
 }

@@ -4,9 +4,10 @@ import { todayISO } from '../core/time.js';
 import * as rosterView from './roster-view.js';
 import * as setupView from './config-view.js';
 import * as resultView from './result-view.js';
+import * as historyView from './history-view.js';
 
-const views = { roster: rosterView, setup: setupView, result: resultView };
-const TITLES = { roster: 'רשימת אנשים', setup: 'יצירת שמירה', result: 'רשימת שמירה' };
+const views = { roster: rosterView, setup: setupView, result: resultView, history: historyView };
+const TITLES = { roster: 'רשימת אנשים', setup: 'יצירת שמירה', result: 'רשימת שמירה', history: 'היסטוריה' };
 
 export { esc } from './dom.js';
 
@@ -20,7 +21,7 @@ function defaultForms(settings) {
   });
   return {
     type: 'sg', sg: shift(), mishtach: shift(),
-    dawn: { date: todayISO(), start: settings.dawn.start, end: settings.dawn.end, others: settings.dawn.others, peopleIds: null },
+    kitchen: { date: todayISO(), peopleIds: null },
   };
 }
 
@@ -28,10 +29,11 @@ function loadForms(settings) {
   const d = defaultForms(settings);
   const saved = S.getForms();
   const f = { ...d, ...saved };
-  for (const k of ['sg', 'mishtach', 'dawn']) {
+  for (const k of ['sg', 'mishtach', 'kitchen']) {
     f[k] = { ...d[k], ...(saved[k] || {}) };
     if (f[k].date < todayISO()) f[k].date = todayISO();
   }
+  if (!d[f.type]) f.type = d.type; // saved by a version that had other tabs
   return f;
 }
 
@@ -40,7 +42,7 @@ export const app = {
   people: S.getPeople(),
   settings: S.getSettings(),
   forms: null,
-  result: S.getResult(), // {kind:'shifts', schedule, issues, dawn?, dawnIssues?} | {kind:'dawn', roster, issues}
+  result: S.getResult(), // {kind:'shifts', schedule, issues, dawn?, dawnIssues?} | {kind:'dawn' | 'kitchen', roster, issues}
   swapSel: null,
 
   nameOf(id) {
@@ -154,7 +156,7 @@ const globalActions = {
   },
   import: () => document.getElementById('import-file').click(),
   'clear-history': () => {
-    if (!confirm('לאפס את כל היסטוריית ההוגנות?')) return;
+    if (!confirm('לאפס את חישוב ההוגנות? הרשימות השמורות יישארו בלשונית "היסטוריה", אבל לא ייספרו.')) return;
     S.clearHistory();
     app.toast('ההיסטוריה אופסה');
   },
@@ -163,17 +165,21 @@ const globalActions = {
 document.getElementById('import-file').addEventListener('change', async (e) => {
   const f = e.target.files[0];
   e.target.value = '';
-  if (!f || !confirm('ייבוא יחליף את הנתונים הקיימים. להמשיך?')) return;
+  if (!f) return;
+  const text = await f.text();
+  // A history from somebody else is added to what is here; a backup replaces everything.
+  const handoff = S.isHandoff(text);
+  if (!handoff && !confirm('זה קובץ גיבוי: הוא יחליף את כל הנתונים הקיימים. להמשיך?')) return;
   try {
-    S.importAll(await f.text());
+    const added = handoff ? S.importHandoff(text) : S.importAll(text);
     app.refreshPeople();
     app.settings = S.getSettings();
     app.forms = loadForms(app.settings);
     app.closeSheet();
     app.render();
-    app.toast('הגיבוי יובא בהצלחה');
+    app.toast(handoff ? `ההיסטוריה נוספה: ${added.lists} רשימות חדשות, ${added.people} אנשים חדשים` : 'הגיבוי יובא בהצלחה');
   } catch {
-    app.toast('קובץ גיבוי לא תקין');
+    app.toast('הקובץ לא תקין');
   }
 });
 
@@ -196,6 +202,10 @@ document.addEventListener('submit', (e) => dispatch('submit', e));
 document.getElementById('sheet').addEventListener('click', (e) => {
   if (e.target.id === 'sheet') app.closeSheet(); // tap on backdrop
 });
+
+// A list approved before full lists were kept: save it now, while it is still here.
+const current = app.result && (app.result.roster || app.result.schedule);
+if (current?.confirmedAt && !S.getArchive().some((x) => x.id === current.id)) S.addToArchive(app.result);
 
 app.render();
 

@@ -1,6 +1,6 @@
 # מחולל שמירות (guard-roster PWA)
 
-An offline web app in Hebrew and RTL that builds guard lists for **ש.ג.**, **משטח** and **כוננות עם שחר**.
+An offline web app in Hebrew and RTL that builds guard lists for **ש.ג.** and **משטח**, with an optional **כוננות עם שחר** group, and picks the **תורן מטבח**.
 It is written in vanilla JS with ES modules and has no build step. All data stays in the phone's `localStorage`.
 
 ## Run locally
@@ -28,7 +28,7 @@ After **any** change, bump `VERSION` in `sw.js`; otherwise phones keep the old v
 | `js/core/` | Pure engine with no DOM: time, rng, split (5-min even split), assign (search), engine (API + validation), dawn, fairness, messages (Hebrew issue texts) |
 | `js/storage.js` | Roster, settings, history (60 days), last form and result, JSON backup |
 | `js/share.js` | WhatsApp text (RLM/LRI marks) and PNG image (canvas) |
-| `js/ui/` | `app.js` holds the shell and event delegation. Views: roster, config (setup), exceptions (bottom sheet), result |
+| `js/ui/` | `app.js` holds the shell and event delegation. Views: roster, config (setup), exceptions (bottom sheet), result, history |
 | `DESIGN.md` | UI/UX spec (tokens, components, microcopy) |
 
 ## Rules the engine follows
@@ -45,10 +45,14 @@ After **any** change, bump `VERSION` in `sw.js`; otherwise phones keep the old v
 - **Minimum rest:** a configurable minimum rest between a person's shifts.
 - **When a constraint can't be met:** the list still covers all the time and shows a ⚠ message.
 - **Dawn standby:** 1 commander (⭐ in the roster) + N soldiers. They are chosen by fewest recent standbys, with random tie-breaks.
-  - It can also be attached to a ש.ג. or משטח list with the "הוסף כוננות עם שחר" toggle. The group then appears at the end of that list, including in the WhatsApp text and the image.
+  - It is attached to a ש.ג. or משטח list with the "הוסף כוננות עם שחר" toggle; it has no tab of its own. The group then appears at the end of that list, including in the WhatsApp text and the image.
   - The shifts and the group are then planned together by two rules, each with its own checkbox:
     - the guard during the standby is one of the standby people, who are awake anyway (off: the guard is never in the group)
     - standby people get a minimum sleep gap (default 4 hours) between their last shift and the standby
   - If fairness alone can't satisfy the rules, the group is re-picked to fit. Anything still broken, also after a manual swap, is marked ⚠.
   - With the toggle off, the guard list is built without any of this.
-- **History:** only lists that are confirmed (אשר ושמור) or shared are saved to history.
+- **Kitchen duty (מטבח):** one soldier per day, never a commander (⭐). Whoever went longest ago goes next (never = first), with random tie-breaks, so everybody goes once before anybody repeats. It doesn't count toward guard minutes.
+- **History:** only lists that are confirmed (אשר ושמור) or shared are saved to history. They are kept for 60 days and can be reopened, shared again, edited or deleted in the "היסטוריה" tab.
+- **Handing over:** "שלח היסטוריה" sends either a file or a readable WhatsApp summary.
+  - The file holds people, lists, fairness history and default settings. The other person loads it with "קבל היסטוריה" and carries on from there.
+  - Receiving adds to what is on the phone and never replaces it. People are matched by name.

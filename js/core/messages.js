@@ -21,6 +21,7 @@ const T = {
   extra_shift: (p) => `${p.name} משובץ ליותר מ-${p.max} משמרות${p.sec ? ` בקטע "${p.sec}"` : ''}`,
   back_to_back: (p) => `${p.name} שומר שתי משמרות ברצף: ${fmt(p.from)}–${fmt(p.to)}`,
   spread: (p) => `הפרש של ${p.diff} דק׳ בין אורכי המשמרות בקטע "${p.sec}" עקב שעות קבועות`,
+  no_soldier: () => 'אין חייל זמין למטבח (מפקדים לא נכללים)',
   no_commander: () => 'אין מפקד זמין — נבחר חייל במקומו',
   dawn_guard_outside: (p) => `${p.name} שומר ב-${fmt(p.from)}–${fmt(p.to)}, בזמן הכוננות, אבל לא נמצא בכוננות`,
   dawn_clash: (p) => `${p.name} שומר ב-${fmt(p.from)}–${fmt(p.to)} וגם בכוננות באותו זמן`,
@@ -41,4 +42,4 @@ export function issueText(issue, nameOf = (id) => id) {
 
 export const issue = (severity, code, params = {}) => ({ severity, code, params });
 
-export const TYPE_LABEL = { sg: 'שמירת ש.ג.', mishtach: 'שמירת משטח', dawn: 'כוננות עם שחר' };
+export const TYPE_LABEL = { sg: 'שמירת ש.ג.', mishtach: 'שמירת משטח', dawn: 'כוננות עם שחר', kitchen: 'תורן מטבח' };

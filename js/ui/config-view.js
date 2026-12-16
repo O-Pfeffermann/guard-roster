@@ -5,12 +5,13 @@ import { newSeed } from '../core/rng.js';
 import { generateShifts, MAX_ROUNDS } from '../core/engine.js';
 import { generateDawn } from '../core/dawn.js';
 import { generateLinked } from '../core/linked.js';
+import { generateKitchen, lastKitchen } from '../core/kitchen.js';
 import { recentMinutes, dawnCounts, SHIFT_TYPES } from '../core/fairness.js';
 import { issueText, SEVERITY_ICON } from '../core/messages.js';
 import { esc } from './dom.js';
 import { exceptionTag, openExceptionSheet, handlers as exHandlers } from './exceptions.js';
 
-const TYPES = [['sg', 'ש.ג.'], ['mishtach', 'משטח'], ['dawn', 'כוננות עם שחר']];
+const TYPES = [['sg', 'ש.ג.'], ['mishtach', 'משטח'], ['kitchen', 'מטבח']];
 const LETTERS = 'אבגדהוזחטי';
 
 /** Selected people for a form: null means "all active". Always filtered to active people. */
@@ -29,16 +30,17 @@ function syncSections(f) {
   for (let i = 1; i < s.length; i++) s[i].start = s[i - 1].end;
 }
 
-const chips = (app, selected, action, extra = '') =>
-  app.activePeople().map((p) =>
+const chips = (app, selected, action, extra = '', only = () => true) =>
+  app.activePeople().filter(only).map((p) =>
     `<button class="chip" data-action="${action}" data-id="${p.id}" ${extra} aria-pressed="${selected.includes(p.id)}">${esc(p.name)}${p.isCommander ? ' ⭐' : ''}</button>`,
   ).join('');
 
-function peopleCard(app, f, title = 'משתתפים') {
-  const sel = effectiveIds(app, f.peopleIds);
+function peopleCard(app, f, title = 'משתתפים', only = () => true) {
+  const allowed = new Set(app.activePeople().filter(only).map((p) => p.id));
+  const sel = effectiveIds(app, f.peopleIds).filter((id) => allowed.has(id));
   return `<div class="card"><h2>${title} <span class="muted">${sel.length} נבחרו</span>
       <span><button class="link" data-action="ppl-all">בחר הכל</button><button class="link" data-action="ppl-none">נקה</button></span></h2>
-    <div class="chips">${chips(app, sel, 'toggle-person')}</div></div>`;
+    <div class="chips">${chips(app, sel, 'toggle-person', '', only)}</div></div>`;
 }
 
 function sectionsCard(f) {
@@ -121,19 +123,18 @@ export function render(app) {
     `<button data-action="set-type" data-type="${k}" aria-pressed="${k === type}">${l}</button>`).join('')}</div>`;
   if (!app.people.length)
     return `${seg}<div class="card empty">קודם צריך להוסיף אנשים בלשונית "אנשים".</div>`;
-  const cta = `<div class="sticky-cta"><button class="btn btn-primary" data-action="generate">צור רשימה</button></div>`;
+  const cta = `<div class="sticky-cta"><button class="btn btn-primary" data-action="generate">${type === 'kitchen' ? 'בחר תורן' : 'צור רשימה'}</button></div>`;
   const times = `<div class="card"><div class="grid3">
       <label class="field">תאריך<input type="date" value="${f.date}" data-change="f-field" data-field="date"></label>
       <label class="field">התחלה<input type="time" step="300" value="${f.start}" data-change="f-field" data-field="start"></label>
       <label class="field">סיום<input type="time" step="300" value="${f.end}" data-change="f-field" data-field="end"></label>
     </div></div>`;
 
-  if (type === 'dawn') {
-    return `${seg}${errorsCard(app)}${times}
-      <div class="card row" style="justify-content:space-between"><span>חיילים (בנוסף למפקד)</span>
-        <span class="stepper"><button data-action="others" data-d="-1">−</button><output>${f.others}</output><button data-action="others" data-d="1">+</button></span></div>
-      ${peopleCard(app, f, 'מי זמין לכוננות')}
-      <p class="muted">⭐ = מפקד. הכלי בוחר מפקד אחד + ${f.others} חיילים, לפי מי שעשה הכי מעט כוננויות לאחרונה.</p>${cta}`;
+  if (type === 'kitchen') {
+    return `${seg}${errorsCard(app)}
+      <div class="card"><label class="field">תאריך<input type="date" value="${f.date}" data-change="f-field" data-field="date"></label></div>
+      ${peopleCard(app, f, 'מי זמין למטבח', (p) => !p.isCommander)}
+      <p class="muted">חייל אחד נשלח למטבח: מי שהכי הרבה זמן לא היה שם. מפקדים (⭐) לא נכללים.</p>${cta}`;
   }
 
   const sections = `<div class="card"><h2>קטעים
@@ -157,6 +158,12 @@ export function runShifts(app, config) {
   return generateShifts({ ...config, seed: newSeed() }, history);
 }
 
+export function runKitchen(app, config, redoId) {
+  const map = Object.fromEntries(app.people.map((p) => [p.id, p]));
+  return generateKitchen({ ...config, seed: newSeed() }, map, lastKitchen(S.getHistory(), redoId));
+}
+
+/** A standby list on its own: no longer offered in setup, but old ones can be reopened from the history. */
 export function runDawn(app, config) {
   const map = Object.fromEntries(app.people.map((p) => [p.id, p]));
   const counts = dawnCounts(S.getHistory(), config.date, app.settings.lookbackDays);
@@ -195,10 +202,10 @@ function generate(app) {
   const type = app.forms.type;
   const f = form(app);
   app.setupIssues = null;
-  if (type === 'dawn') {
-    const { roster, issues } = runDawn(app, { date: f.date, start: f.start, end: f.end, others: f.others, peopleIds: effectiveIds(app, f.peopleIds) });
+  if (type === 'kitchen') {
+    const { roster, issues } = runKitchen(app, { date: f.date, peopleIds: effectiveIds(app, f.peopleIds) });
     if (!roster) return (app.setupIssues = issues), app.render();
-    app.setResult({ kind: 'dawn', roster, issues });
+    app.setResult({ kind: 'kitchen', roster, issues });
   } else {
     const cfg = buildConfig(app, type, f);
     const n = f.useSections && f.mode === 'separate' ? cfg.sections.flatMap((s) => s.peopleIds).length : cfg.peopleIds.length;
@@ -267,7 +274,6 @@ export const handlers = {
   'dawn-ppl-all': (b, e, app) => update(app, (f) => (f.dawnPeopleIds = null)),
   'dawn-ppl-none': (b, e, app) => update(app, (f) => (f.dawnPeopleIds = [])),
   rounds: (b, e, app) => update(app, (f) => (f.rounds = Math.max(1, Math.min(MAX_ROUNDS, (+f.rounds || 1) + +b.dataset.d)))),
-  others: (b, e, app) => update(app, (f) => (f.others = Math.max(0, Math.min(30, (+f.others || 0) + +b.dataset.d)))),
   'ex-add': (b, e, app) => openExceptionSheet(app, form(app), effectiveIds),
   'ex-del': (b, e, app) => update(app, (f) => f.exceptions.splice(+b.dataset.i, 1)),
   generate: (b, e, app) => generate(app),

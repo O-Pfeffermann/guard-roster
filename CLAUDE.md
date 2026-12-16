@@ -51,6 +51,10 @@ These modules never touch the DOM or `localStorage`, so the tests import them di
 - The rules (`guardFromGroup`, `sleepGap`) live in one place, `dawnFault(slot, dawn)`. Both the search score and `validate()` use it, reading `schedule.constraints.dawn`. If the group changes, update `constraints.dawn.group` and call `validate()` again.
 - Confirming such a result writes two history records: the shift minutes and the dawn record. Regenerate keeps both ids.
 
+- A standalone standby result (`kind: 'dawn'`) can no longer be created, but old ones in the archive must still render, share and regenerate.
+
+**Kitchen duty:** `kitchen.js` picks one non-commander (`kind: 'kitchen'`, `roster.personId`) by the date of the last duty, not by a count in `lookbackDays`. Its history value is a count of 1, not minutes.
+
 **Issues:** issues are `{severity, code, params}`. All Hebrew text comes from `messages.js` (`issueText`). To add an issue, add a new code there.
 
 **Fairness:** `fairness.js` sums history records within `lookbackDays`. The ש.ג. and משטח minutes are combined (`SHIFT_TYPES`).
@@ -59,6 +63,9 @@ These modules never touch the DOM or `localStorage`, so the tests import them di
 - **`storage.js`:** all keys are versioned as `gr.*.v1`.
   - History records are `{scheduleId, type, date, minutesByPerson}`, upserted by `scheduleId` and pruned after 60 days.
   - A record is written only when a list is confirmed or shared.
+  - The full approved list goes to a separate archive (`gr.archive.v1`): `{id, savedAt, names, result}`. `names` is a snapshot, so deleting a person doesn't change old lists.
+  - `importAll` (backup) replaces everything. `importHandoff` (`kind: 'handoff'`) merges through `core/merge.js`, remapping person ids by name.
+  - Files come from outside: anything new that is stored in them and rendered needs a check in `merge.js`.
   - "ערבב מחדש" (regenerate) reuses the old schedule id on purpose, so the history entry is replaced and not doubled.
 - **`ui/app.js`:** holds the single `app` state object and does all event delegation.
   - Elements use `data-action` (click), `data-change` or `data-submit` attributes. Each view exports a `handlers` map, and the dispatcher merges them all, so handler names must be unique across views.

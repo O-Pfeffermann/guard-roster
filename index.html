@@ -22,17 +22,19 @@
     <section id="view-roster" class="view" hidden></section>
     <section id="view-setup" class="view" hidden></section>
     <section id="view-result" class="view" hidden></section>
+    <section id="view-history" class="view" hidden></section>
   </main>
 
   <nav class="tabbar" role="tablist">
     <button role="tab" data-action="tab" data-tab="roster"><span class="tab-ico">👥</span><span>אנשים</span></button>
     <button role="tab" data-action="tab" data-tab="setup"><span class="tab-ico">🛠️</span><span>יצירה</span></button>
     <button role="tab" data-action="tab" data-tab="result"><span class="tab-ico">📋</span><span>תוצאה</span></button>
+    <button role="tab" data-action="tab" data-tab="history"><span class="tab-ico">🗂️</span><span>היסטוריה</span></button>
   </nav>
 
   <dialog id="sheet" class="sheet"></dialog>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
-  <input type="file" id="import-file" accept="application/json,.json" hidden />
+  <input type="file" id="import-file" accept="application/json,.json,text/plain,.txt" hidden />
 
   <script type="module" src="js/ui/app.js"></script>
 </body>
